@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The main team chat: ask anything about the team; a coordinator answers (Polaris, Sage, Vega, Orion or Atlas,
+/// The main team chat: ask anything about the team; a coordinator answers (Polaris, Sage, Vega or Orion,
 /// whoever is free), with the reason shown when the question was handed over. Each coordinator answers from a
 /// dedicated desk conversation on its own account, fed a live team digest, so a question never waits behind their work.
 struct TeamChatView: View {
@@ -96,16 +96,16 @@ struct TeamChatView: View {
     /// The room's live roster (1.1.2: the empty chat no longer hard-codes three coordinators).
     private var roster: [Coordinator] { model.room.coordinators.isEmpty ? defaultCoordinators : model.room.coordinators }
 
-    /// "Polaris, Sage, Vega, Orion or Atlas".
+    /// "Polaris, Sage, Vega or Orion".
     private func orList(_ items: [String]) -> String {
         guard let last = items.last else { return "A coordinator" }
         return items.count == 1 ? last : items.dropLast().joined(separator: ", ") + " or " + last
     }
 
-    /// Only until the server's roster arrives (1.2, Kewz 2026-10-04: Polaris, Sage, Vega, Orion and Atlas; Nimbus retired).
+    /// Only until the server's roster arrives (1.3.1, Kewz 2026-11-02: Atlas is gone; 1.2: Polaris, Sage, Vega, Orion; Nimbus retired).
     private var defaultCoordinators: [Coordinator] {
         [Coordinator(name: "polaris", label: "Polaris"), Coordinator(name: "sage", label: "Sage"), Coordinator(name: "vega", label: "Vega"),
-         Coordinator(name: "orion", label: "Orion"), Coordinator(name: "atlas", label: "Atlas")]
+         Coordinator(name: "orion", label: "Orion")]
     }
 
     private var emptyState: some View {

@@ -38,10 +38,10 @@ link and paste it again; the app re-pairs in place.
 
 ## What it does (1.0)
 
-Five tabs, Liquid Glass, one colour per teammate (Polaris gold, Nova violet, Atlas blue, Scout teal, Flint orange,
+Five tabs, Liquid Glass, one colour per teammate (Polaris gold, Nova violet, Scout teal,
 Sage green):
 
-- **Team** — the team chat. Ask anything about the team; Polaris answers first, then Nova, then Atlas, whoever is free.
+- **Team** — the team chat. Ask anything about the team; Polaris answers first, then Nova, whoever is free.
   Each answers from its own desk conversation with a live team digest, streams the answer, and shows why it answered
   when a question was handed over ("Nova is answering because Polaris is answering another question"). Stop, ask
   again, @mention a coordinator, suggestion chips, copy / select / share on long-press.
@@ -75,6 +75,10 @@ CI runs unit tests (decoding, deltas, deep links, notes merge, stores), performa
 rendering, payload decoding with clock and memory metrics; scroll hitch rate and launch time in the simulator) and UI
 tests that capture every screen populated with the real team and board numbers — light, dark and an accessibility text
 size. Screenshots and `results-and-metrics.txt` are in the `TeamRoom-qa` artifact of every run.
+
+## 1.3.1
+
+- **Atlas and Flint removed (Kewz, Nov 2).** The pairing screen no longer shows their pictures and the offline coordinator list (used only until the room's own roster arrives) no longer names Atlas. Everything live (the team list, coordinators, rooms) already comes from the room, so it follows the room's roster. Their colours stay so old messages from them still show.
 
 ## 1.3.0
 
