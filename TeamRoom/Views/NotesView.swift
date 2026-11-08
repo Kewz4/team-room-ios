@@ -178,6 +178,15 @@ struct NoteEditor: View {
                         .background(Tokens.info.opacity(0.08))
                 }
             }
+            // 1.4: pictures and sound the note names, along the bottom while the keyboard is away.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !focused, !MediaLinks.find(text).isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        InlineMedia(text: text, horizontal: true).padding(Tokens.Space.s)
+                    }
+                    .background(Tokens.surface)
+                }
+            }
             .onAppear {
                 guard !loaded else { return }
                 text = note?.text ?? ""

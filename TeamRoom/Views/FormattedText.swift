@@ -14,6 +14,8 @@ struct MarkdownText: View {
             ForEach(rendered.blocks) { block in
                 blockView(block)
             }
+            // 1.4: pictures and sound the text names, shown and playable in place.
+            InlineMedia(text: text)
         }
     }
 

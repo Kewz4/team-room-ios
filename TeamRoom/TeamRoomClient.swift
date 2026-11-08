@@ -243,6 +243,11 @@ actor TeamRoomClient {
         try await data(for: get(try endpoint("/api/artifact", query: ["path": path])))
     }
 
+    /// A picture or sound file of workspace/shared (1.4): the room's /api/file route, signed in only.
+    func sharedFile(path: String) async throws -> Data {
+        try await data(for: get(try endpoint("/api/file", query: ["path": path])))
+    }
+
     func stop(agentId: String) async throws {
         struct Body: Codable { var agentId: String }
         _ = try await data(for: post(try endpoint("/api/stop"), Body(agentId: agentId)))

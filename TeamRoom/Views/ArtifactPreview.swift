@@ -28,8 +28,18 @@ struct ArtifactPreview: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let data {
-                    if ["png", "jpg", "jpeg", "webp", "gif"].contains(ext), let image = UIImage(data: data) {
+                if MediaLinks.soundExtensions.contains(ext) {
+                    // 1.4: a sound file opens as a player.
+                    VStack(spacing: Tokens.Space.m) {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 44))
+                            .foregroundStyle(Tokens.textTertiary)
+                        InlineSound(item: MediaItem(path: request.path, label: name, isSound: true))
+                    }
+                    .padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let data {
+                    if MediaLinks.imageExtensions.contains(ext), let image = UIImage(data: data) {
                         ImageViewer(image: image, label: name)
                     } else if ext == "pdf", let document = PDFDocument(data: data) {
                         PDFPreview(document: document)
@@ -56,10 +66,15 @@ struct ArtifactPreview: View {
 
     private func load() async {
         data = nil; error = nil
+        // 1.4: a sound loads in its player; pictures come through /api/file (the route made for pictures and sound).
+        if MediaLinks.soundExtensions.contains(ext) { return }
         #if DEBUG
         if model.isUITesting { data = "# Fixture report preview\n\nThe report link opened successfully.\n\n| Check | Result |\n| --- | --- |\n| Preview | Passed |".data(using: .utf8); return }
         #endif
-        do { data = try await model.client.artifact(path: request.path) }
+        do {
+            if MediaLinks.imageExtensions.contains(ext) { data = try await model.client.sharedFile(path: request.path) }
+            else { data = try await model.client.artifact(path: request.path) }
+        }
         catch { self.error = error.localizedDescription }
     }
 }
