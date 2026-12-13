@@ -38,8 +38,15 @@ struct ArtifactPreview: View {
                     }
                     .padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if MediaLinks.videoExtensions.contains(ext) {
+                    // 1.5: a video opens in the player, filling the sheet.
+                    InlineVideo(item: MediaItem(path: request.path, label: name, isSound: false, isVideo: true), large: true)
+                        .padding()
                 } else if let data {
-                    if MediaLinks.imageExtensions.contains(ext), let image = UIImage(data: data) {
+                    if MediaLinks.imageExtensions.contains(ext), AnimatedImage.isAnimated(data), let first = UIImage(data: data) {
+                        // 1.5: an animated GIF plays in the large viewer.
+                        AnimatedImageViewer(data: data, size: first.size, label: name)
+                    } else if MediaLinks.imageExtensions.contains(ext), let image = UIImage(data: data) {
                         ImageViewer(image: image, label: name)
                     } else if ext == "pdf", let document = PDFDocument(data: data) {
                         PDFPreview(document: document)
@@ -67,7 +74,7 @@ struct ArtifactPreview: View {
     private func load() async {
         data = nil; error = nil
         // 1.4: a sound loads in its player; pictures come through /api/file (the route made for pictures and sound).
-        if MediaLinks.soundExtensions.contains(ext) { return }
+        if MediaLinks.soundExtensions.contains(ext) || MediaLinks.videoExtensions.contains(ext) { return }
         #if DEBUG
         if model.isUITesting { data = "# Fixture report preview\n\nThe report link opened successfully.\n\n| Check | Result |\n| --- | --- |\n| Preview | Passed |".data(using: .utf8); return }
         #endif
