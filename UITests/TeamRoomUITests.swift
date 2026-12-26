@@ -286,6 +286,34 @@ final class TeamRoomUITests: XCTestCase {
         XCTAssertTrue(installed, "Settings lists the installed version and build")
     }
 
+    /// 1.6 (Kewz, Dec 26 2026: "allow me to upload files of all types"): the plus, the files below the words, and the files of a sent message.
+    func testFilesInAMessage() {
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            let app = launch(["-ui-files"] + (dark ? ["-ui-dark"] : []))
+            XCTAssertTrue(text(app, containing: "60 % of 18 MB").waitForExistence(timeout: 10), "a file on its way shows how far it is")
+            XCTAssertTrue(text(app, containing: "Send waits until the files are up").exists)
+            XCTAssertTrue(anyElement(app, "file-card").exists, "a sent file that is no picture is a card")
+            XCTAssertFalse(text(app, containing: "Attached: ").exists, "the lines that name the files are not shown")
+            capture("36-team-chat-files\(suffix)", app)
+            app.buttons["team-send"].tap()
+            XCTAssertTrue(text(app, containing: "Goes out as soon as the files are up").waitForExistence(timeout: 5), "Send waits for the files")
+            capture("37-team-chat-files-waiting\(suffix)", app)
+            app.buttons["team-send"].tap()
+            XCTAssertTrue(text(app, containing: "Send waits until the files are up").waitForExistence(timeout: 5), "pressed again, the message is held back")
+            app.buttons["Take out Kanto towns.zip"].tap()
+            let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: text(app, containing: "60 % of 18 MB"))
+            XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "the cross takes a file out")
+        }
+        let app = launch(["-ui-files"])
+        let plus = anyElement(app, "add-files")
+        XCTAssertTrue(plus.waitForExistence(timeout: 10))
+        plus.tap()
+        XCTAssertTrue(app.buttons["Choose Files"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Photo Library"].exists)
+        capture("38-add-files-menu", app)
+    }
+
     /// 1.1 steering: while a Team Room turn runs, the composer says the message goes into that turn.
     func testSteeringComposerOnARunningTurn() {
         let app = launch(["-ui-open-agents"])

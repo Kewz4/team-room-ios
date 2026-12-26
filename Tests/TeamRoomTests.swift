@@ -252,6 +252,113 @@ final class TeamRoomTests: XCTestCase {
 
     // MARK: - Performance (numbers land in the CI log and the QA report)
 
+    // MARK: - Files in a message (1.6)
+
+    func testAttachmentLinesAreTheSameAsOnTheWebAndAreNotShown() {
+        let path = "workspace/shared/team-hub/uploads/2026-12-26/143105-photo.png"
+        let line = Attachments.line(path: path, type: "image/png", size: 2_516_582)
+        XCTAssertEqual(line, "Attached: \(path) (image/png, 2.4 MB)")
+        let text = Attachments.join("  Look at this \n", [line, Attachments.line(path: "a/143106-pack.zip", type: "", size: 900)])
+        XCTAssertEqual(text, "Look at this\n\n" + line + "\nAttached: a/143106-pack.zip (application/octet-stream, 900 bytes)")
+        let shown = Attachments.split(text)
+        XCTAssertEqual(shown.words, "Look at this")
+        XCTAssertEqual(shown.files.map(\.name), ["photo.png", "pack.zip"])
+        XCTAssertEqual(shown.files.map(\.size), ["2.4 MB", "900 bytes"])
+        XCTAssertEqual(Attachments.split("Attached: see above").words, "Attached: see above")
+        XCTAssertTrue(Attachments.split("I attached: a (b, c)").files.isEmpty)
+        let sizes: [Int64] = [0, 900, 34_816, 2_516_582, 67_108_864, 1_073_741_824]
+        XCTAssertEqual(sizes.map { Attachments.sizeText($0) }, ["0 bytes", "900 bytes", "34 KB", "2.4 MB", "64 MB", "1 GB"])
+    }
+
+    /// The PC as the phone sees it: remembers bytes and can lose the connection in the middle of a piece.
+    @MainActor
+    private final class FakePC {
+        var bytes = Data()
+        var breaks = 0
+        var refusal: UploadRefusal?
+        func answer(_ size: Int64) -> UploadAnswer {
+            let whole = Int64(bytes.count) == size
+            return UploadAnswer(state: whole ? "done" : "open", received: Int64(bytes.count), path: whole ? "u/143105-my-pack.zip" : nil, type: nil)
+        }
+        func serve(_ store: UploadStore, size: Int64) {
+            store.pause = { _ in }
+            store.begin = { _ in
+                if let refusal = self.refusal { throw refusal }
+                return self.answer(size)
+            }
+            store.piece = { _, offset, data in
+                guard offset == Int64(self.bytes.count) else { throw UploadRefusal(status: 409, message: "another part", received: Int64(self.bytes.count)) }
+                if self.breaks > 0 {
+                    self.breaks -= 1
+                    self.bytes.append(data.prefix(data.count / 3))
+                    throw ClientError(message: "The connection broke.")
+                }
+                self.bytes.append(data)
+                return self.answer(size)
+            }
+        }
+    }
+
+    private func sampleFile(_ name: String, _ count: Int) throws -> (URL, Data) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sample-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let bytes = Data((0..<count).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ 7) })
+        let file = folder.appendingPathComponent(name)
+        try bytes.write(to: file)
+        return (file, bytes)
+    }
+
+    @MainActor
+    func testAnUploadGoesOnWhereItStoppedAndTheMessageGoesOutByItself() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("store-" + UUID().uuidString, isDirectory: true)
+        let (file, bytes) = try sampleFile("my pack.zip", 3_000_000)
+        let store = UploadStore(folder: folder)
+        let pc = FakePC()
+        pc.breaks = 2
+        pc.serve(store, size: Int64(bytes.count))
+        let out = expectation(description: "the message goes out")
+        store.settled = { key in
+            XCTAssertEqual(key, UploadStore.room)
+            out.fulfill()
+        }
+        let left = await store.add([file], to: UploadStore.room)
+        XCTAssertEqual(left, [])
+        store.toggleArmed(UploadStore.room)
+        await fulfillment(of: [out], timeout: 30)
+        XCTAssertEqual(pc.bytes, bytes, "every byte once and in its place")
+        XCTAssertEqual(store.lines(UploadStore.room), ["Attached: u/143105-my-pack.zip (application/zip, 2.9 MB)"])
+        XCTAssertFalse(store.isMoving(UploadStore.room))
+        let later = UploadStore(folder: folder)
+        later.restore()
+        XCTAssertEqual(later.done(UploadStore.room).map(\.name), ["my pack.zip"], "kept over a restart of the app")
+        later.clear(UploadStore.room)
+        XCTAssertTrue(later.isEmpty(UploadStore.room))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent(store.items(UploadStore.room)[0].id).path), "the phone's copy goes with the message")
+    }
+
+    @MainActor
+    func testARefusalSaysWhyAndCanBeTriedAgain() async throws {
+        let store = UploadStore(folder: FileManager.default.temporaryDirectory.appendingPathComponent("store-" + UUID().uuidString, isDirectory: true))
+        let (file, bytes) = try sampleFile("a.zip", 1000)
+        let pc = FakePC()
+        pc.refusal = UploadRefusal(status: 507, message: "The PC has 15 GB free.")
+        pc.serve(store, size: Int64(bytes.count))
+        var settled = expectation(description: "refused")
+        store.settled = { _ in settled.fulfill() }
+        _ = await store.add([file], to: "agent:x")
+        store.toggleArmed("agent:x")
+        await fulfillment(of: [settled], timeout: 10)
+        XCTAssertTrue(store.isStuck("agent:x"))
+        XCTAssertEqual(store.items("agent:x").first?.error, "The PC has 15 GB free.")
+        pc.refusal = nil
+        settled = expectation(description: "up")
+        store.retry(store.items("agent:x")[0].id, in: "agent:x")
+        store.toggleArmed("agent:x")
+        await fulfillment(of: [settled], timeout: 10)
+        XCTAssertEqual(store.done("agent:x").count, 1)
+        XCTAssertEqual(pc.bytes, bytes)
+    }
+
     func testPerformanceBuildingALongConversation() {
         let messages = (0..<600).map { ChatMessage(id: "m\($0)", role: $0 % 2 == 0 ? "user" : "assistant", text: "Message \($0)", time: String(format: "2026-10-01T%02d:%02d:00Z", ($0 / 60) % 24, $0 % 60)) }
         let events = (0..<1400).map { LiveEvent(id: "e\($0)", kind: "tool", title: "Command · step \($0)", time: String(format: "2026-10-01T%02d:%02d:30Z", ($0 / 60) % 24, $0 % 60), status: "completed", action: "command") }

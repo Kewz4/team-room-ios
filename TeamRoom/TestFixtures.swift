@@ -54,6 +54,24 @@ enum TestFixtures {
         if arguments.contains("-ui-open-nova") { model.router.openAgent("claude-assets") }
         if arguments.contains("-ui-open-rigel") { model.router.openAgent("claude-rigel") }
         if arguments.contains("-ui-open-lyra") { model.router.openAgent("claude-lyra") }
+        // 1.6: a team chat with files below the words (one on its way) and a sent message with files.
+        if arguments.contains("-ui-files") {
+            let files = [
+                UploadItem(id: "file-1", name: "IMG_2041.jpeg", size: 2_516_582, type: "image/jpeg", state: .done, received: 2_516_582, path: "workspace/shared/team-hub/uploads/2026-12-26/143105-IMG_2041.jpeg"),
+                UploadItem(id: "file-2", name: "Kanto towns.zip", size: 18_874_368, type: "application/zip", state: .up, received: 11_400_000),
+                UploadItem(id: "file-3", name: "crash-report.txt", size: 3400, type: "text/plain", state: .done, received: 3400, path: "workspace/shared/team-hub/uploads/2026-12-26/143106-crash-report.txt")
+            ]
+            model.uploads.show([UploadStore.room: files, UploadStore.agent("claude-assets"): files])
+            model.roomDraft = "Here are the pictures from the garden."
+            model.room.messages = [
+                RoomMessage(id: "qf", role: "user", text: Attachments.join("Look at the bridge, it hangs in the air.", [
+                    Attachments.line(path: "workspace/shared/team-hub/uploads/2026-12-26/142810-bridge.png", type: "image/png", size: 1_258_291),
+                    Attachments.line(path: "workspace/shared/team-hub/uploads/2026-12-26/142811-Unova-map.pdf", type: "application/pdf", size: 912_000)
+                ]), createdAt: "2026-10-02T03:20:00Z", state: "answered"),
+                RoomMessage(id: "af", role: "coordinator", text: "I see it. The bridge gets its pillars tonight.", createdAt: "2026-10-02T03:20:05Z",
+                            startedAt: "2026-10-02T03:20:05Z", completedAt: "2026-10-02T03:20:40Z", state: "answered", replyTo: "qf", responder: "sage")
+            ]
+        }
         model.updateCheckedAt = Date()
         if arguments.contains("-ui-update-banner") {
             model.update = AppUpdateInfo(build: 16, version: "1.3.1", notes: "A faster agents list and a fix for the spend chart.",

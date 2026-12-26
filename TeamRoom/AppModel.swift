@@ -34,6 +34,8 @@ final class AppModel {
     let notifications = TeamNotifications()
     let client = TeamRoomClient()
     let images: ImageStore
+    /// 1.6: the files that wait below the message fields.
+    let uploads = UploadStore()
 
     @ObservationIgnored private var conversations: [String: ConversationStore] = [:]
     @ObservationIgnored private var visibleAgents: Set<String> = []
@@ -47,6 +49,10 @@ final class AppModel {
     @ObservationIgnored private var migrating = false
     @ObservationIgnored private var noteUploads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var notesSyncing = false
+    /// Whom a team chat message that waits for its files is meant for.
+    @ObservationIgnored private var waitingMention: String?
+    @ObservationIgnored private var waitingMode: [String: String] = [:]
+    @ObservationIgnored private var uploadTime: UIBackgroundTaskIdentifier = .invalid
 
     init() {
         images = ImageStore(client: client)
@@ -55,6 +61,10 @@ final class AppModel {
         live.onStatus = { [weak self] status in self?.socketChanged(status) }
         notifications.client = client
         notifications.openAgent = { [weak self] id in self?.router.openAgent(id) }
+        uploads.begin = { [client] item in try await client.beginUpload(id: item.id, name: item.name, size: item.size, type: item.type) }
+        uploads.piece = { [client] id, offset, data in try await client.uploadPiece(id: id, offset: offset, data: data) }
+        uploads.cancel = { [client] id in await client.cancelUpload(id: id) }
+        uploads.settled = { [weak self] key in self?.filesSettled(key) }
     }
 
     var isUITesting: Bool {
@@ -82,6 +92,9 @@ final class AppModel {
         baseURLString = savedURL
         notifications.configure(server: savedURL)
         await client.configure(baseURL: url, cookie: token)
+        restoreDrafts()
+        uploads.restore()
+        uploads.resume()
         // Instant launch: show the last known team, chat and board while the live data loads.
         if restoreCache() { phase = .ready } else { phase = .connecting }
         await connect()
@@ -126,6 +139,8 @@ final class AppModel {
     func sceneChanged(_ active: Bool) {
         guard !isUITesting, phase == .ready else { return }
         foreground = active
+        if !active { saveDrafts() }
+        holdForUploads(!active)
         if active {
             backgroundTask?.cancel()
             live.start()
@@ -433,8 +448,71 @@ final class AppModel {
         }
     }
 
-    func ask(_ text: String, mention: String? = nil) async {
-        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    // MARK: - A message and its files (1.6)
+
+    /// Send in the team chat: the words in the field and the files below it. Pressed while files are still on their way, the
+    /// message goes out by itself when they are up; pressed again, it is held back.
+    func sendToRoom(mention: String?) async {
+        waitingMention = mention
+        guard readyToSend(UploadStore.room) else { return }
+        await ask(roomDraft, mention: mention, files: uploads.lines(UploadStore.room))
+    }
+
+    func sendToAgent(_ agentId: String, mode: String? = nil) async {
+        waitingMode[agentId] = mode
+        guard readyToSend(UploadStore.agent(agentId)) else { return }
+        await send(drafts[agentId] ?? "", to: agentId, mode: mode, files: uploads.lines(UploadStore.agent(agentId)))
+    }
+
+    private func readyToSend(_ key: String) -> Bool {
+        if uploads.isStuck(key) {
+            actionError = "One file did not get through. Retry it or take it out, then send."
+            return false
+        }
+        if uploads.isMoving(key) { uploads.toggleArmed(key); return false }
+        return true
+    }
+
+    private func filesSettled(_ key: String) {
+        if uploads.isStuck(key) {
+            actionError = "One file did not get through, so the message was not sent. Retry it or take it out."
+        } else if key == UploadStore.room {
+            Task { await sendToRoom(mention: waitingMention) }
+        } else if key.hasPrefix("agent:") {
+            let agentId = String(key.dropFirst(6))
+            Task { await sendToAgent(agentId, mode: waitingMode[agentId]) }
+        }
+    }
+
+    func addFiles(_ urls: [URL], to key: String) async {
+        let left = await uploads.add(urls, to: key)
+        if let first = left.first { actionError = left.count == 1 ? first : "\(left.count) files were left out. \(first)" }
+    }
+
+    /// What is typed and not sent yet stays on the phone, also when iOS closes the app.
+    func saveDrafts() {
+        guard !isUITesting else { return }
+        UserDefaults.standard.set(roomDraft, forKey: "teamroom.draft.room")
+        UserDefaults.standard.set(drafts.filter { !$0.value.isEmpty }, forKey: "teamroom.drafts")
+    }
+
+    private func restoreDrafts() {
+        if roomDraft.isEmpty { roomDraft = UserDefaults.standard.string(forKey: "teamroom.draft.room") ?? "" }
+        for (agentId, text) in UserDefaults.standard.dictionary(forKey: "teamroom.drafts") as? [String: String] ?? [:] where (drafts[agentId] ?? "").isEmpty { drafts[agentId] = text }
+    }
+
+    /// iOS gives an app that leaves the screen about half a minute more; a piece that is on its way uses it.
+    private func holdForUploads(_ away: Bool) {
+        if uploadTime != .invalid { UIApplication.shared.endBackgroundTask(uploadTime); uploadTime = .invalid }
+        guard away, uploads.anyMoving else { if !away { uploads.resume() }; return }
+        uploadTime = UIApplication.shared.beginBackgroundTask(withName: "uploads") { [weak self] in
+            Task { @MainActor in self?.holdForUploads(false) }
+        }
+    }
+
+    func ask(_ text: String, mention: String? = nil, files: [String] = []) async {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = Attachments.join(words, files)
         guard !trimmed.isEmpty else { return }
         if let mention, !trimmed.lowercased().hasPrefix("@") { trimmed = "@\(mention) \(trimmed)" }
         room.sending = true
@@ -442,14 +520,16 @@ final class AppModel {
         let id = "q-" + UUID().uuidString.lowercased()
         let optimistic = RoomMessage(id: id, role: "user", text: trimmed, createdAt: ISO8601DateFormatter().string(from: Date()), state: "sending")
         room.upsert(optimistic)
-        roomDraft = ""
+        if roomDraft.trimmingCharacters(in: .whitespacesAndNewlines) == words { roomDraft = "" }   // a suggestion leaves a half-typed message alone
         do {
             let response = try await client.ask(id: id, text: trimmed)
             if let question = response.question { room.upsert(question) }
             if let answer = response.answer { room.upsert(answer) }
+            if !files.isEmpty { uploads.clear(UploadStore.room) }
+            saveDrafts()
         } catch {
             room.messages.removeAll { $0.id == id }
-            roomDraft = trimmed
+            if roomDraft.isEmpty { roomDraft = words }
             actionError = (error as? ClientError)?.message ?? error.localizedDescription
         }
     }
@@ -466,14 +546,16 @@ final class AppModel {
 
     /// `mode`: nil lets the bridge decide (1.1 bridges steer Kewz's message into a running Team Room turn),
     /// "queue" waits for the turn to end, "steer" asks for steering explicitly.
-    func send(_ text: String, to agentId: String, mode: String? = nil) async {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    func send(_ text: String, to agentId: String, mode: String? = nil, files: [String] = []) async {
+        let trimmed = Attachments.join(text, files)
         guard !trimmed.isEmpty else { return }
         sendingTo.insert(agentId)
         defer { sendingTo.remove(agentId) }
         do {
             try await client.send(agentId: agentId, text: trimmed, id: UUID().uuidString.lowercased(), mode: mode)
-            drafts[agentId] = ""
+            if drafts[agentId] == text { drafts[agentId] = "" }
+            if !files.isEmpty { uploads.clear(UploadStore.agent(agentId)) }
+            saveDrafts()
             scheduleConversationRefresh(agentId)
         } catch {
             actionError = (error as? ClientError)?.message ?? error.localizedDescription
@@ -685,6 +767,9 @@ final class AppModel {
         conversations = [:]
         visibleAgents = []
         drafts = [:]
+        roomDraft = ""
+        saveDrafts()
+        uploads.forget()
         eventCache = [:]
         syncError = nil
         pairingError = message

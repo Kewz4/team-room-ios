@@ -42,6 +42,8 @@ enum ResponseDecoder {
 /// HTTP client for the PC bridge. An actor, so requests and JSON decoding never run on the main thread.
 actor TeamRoomClient {
     nonisolated let session: URLSession
+    /// Large files take longer than any other answer (1.6).
+    nonisolated let downloads: URLSession
     private(set) var baseURL: URL?
     private(set) var cookieToken: String?
 
@@ -58,6 +60,12 @@ actor TeamRoomClient {
         configuration.urlCache = nil
         configuration.httpMaximumConnectionsPerHost = 4
         session = URLSession(configuration: configuration)
+        let slow = URLSessionConfiguration.default
+        slow.timeoutIntervalForRequest = 60
+        slow.timeoutIntervalForResource = 3 * 3600
+        slow.httpCookieStorage = .shared
+        slow.urlCache = nil
+        downloads = URLSession(configuration: slow)
     }
 
     func configure(baseURL: URL, cookie: String?) {
@@ -246,6 +254,63 @@ actor TeamRoomClient {
     /// A picture or sound file of workspace/shared (1.4): the room's /api/file route, signed in only.
     func sharedFile(path: String) async throws -> Data {
         try await data(for: get(try endpoint("/api/file", query: ["path": path])))
+    }
+
+    // MARK: - Files in a message (1.6)
+
+    /// Begins an upload or finds it again; the answer says how much of the file the PC has already.
+    func beginUpload(id: String, name: String, size: Int64, type: String) async throws -> UploadAnswer {
+        struct Body: Codable { var id: String; var name: String; var size: Int64; var type: String }
+        let (data, http) = try await exchange(post(try endpoint("/api/uploads"), Body(id: id, name: name, size: size, type: type)))
+        return try uploadAnswer(data, http)
+    }
+
+    func uploadPiece(id: String, offset: Int64, data piece: Data) async throws -> UploadAnswer {
+        var request = get(try endpoint("/api/uploads/piece", query: ["id": id, "offset": String(offset)]))
+        request.httpMethod = "POST"
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        request.httpBody = piece
+        request.timeoutInterval = 60
+        let (data, http) = try await exchange(request)
+        return try uploadAnswer(data, http)
+    }
+
+    /// Taken out again before it was sent.
+    func cancelUpload(id: String) async {
+        struct Body: Codable { var id: String }
+        guard let url = try? endpoint("/api/uploads/cancel"), let request = try? post(url, Body(id: id)) else { return }
+        _ = try? await data(for: request)
+    }
+
+    /// A file of a message, saved under its own name in a temporary folder and never held in memory: it may have a gigabyte.
+    func uploadedFile(path: String, name: String) async throws -> URL {
+        let request = get(try endpoint("/api/uploads/file", query: ["path": path]))
+        let file: URL
+        let response: URLResponse
+        do {
+            (file, response) = try await downloads.download(for: request)
+        } catch let error as URLError {
+            throw ClientError(message: Self.describe(error))
+        }
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw ClientError(status: (response as? HTTPURLResponse)?.statusCode, message: "This file is not in the uploads folder on the PC any more.")
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("file-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let target = folder.appendingPathComponent(name)
+        try FileManager.default.moveItem(at: file, to: target)
+        return target
+    }
+
+    private func uploadAnswer(_ data: Data, _ http: HTTPURLResponse) throws -> UploadAnswer {
+        if (200..<300).contains(http.statusCode), let answer = try? JSONDecoder().decode(UploadAnswer.self, from: data) { return answer }
+        struct Refusal: Decodable { var error: String?; var received: Int64? }
+        // No sentence of the room itself: the way to the PC is broken, and trying again helps.
+        guard let refusal = try? JSONDecoder().decode(Refusal.self, from: data), let message = refusal.error else { throw failure(http, data) }
+        if http.statusCode == 404, message == "Not found" {
+            throw UploadRefusal(status: 415, message: "The Team Room on the PC is too old to take files.", received: nil)
+        }
+        throw UploadRefusal(status: http.statusCode, message: message, received: refusal.received)
     }
 
     func stop(agentId: String) async throws {

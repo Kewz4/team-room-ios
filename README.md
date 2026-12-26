@@ -76,6 +76,20 @@ rendering, payload decoding with clock and memory metrics; scroll hitch rate and
 tests that capture every screen populated with the real team and board numbers — light, dark and an accessibility text
 size. Screenshots and `results-and-metrics.txt` are in the `TeamRoom-qa` artifact of every run.
 
+## 1.6.0
+
+- **Files of every kind (Kewz, Dec 26 2026: "allow me to upload files of all types").** A plus beside the message field, in
+  the team chat and in every teammate's room: the photo library (pictures come as JPEG, videos as H.264, so everybody can
+  open them), the Files app, or a picture from the clipboard; several at once, up to 1 GB each. The files wait as small
+  chips above the field, with percent, Retry and a cross.
+- They go to the PC in pieces and on where they stopped, after a broken connection, after the phone slept and after the app
+  was closed (`Core/UploadStore.swift`; the PC's side is `team-console/lib/uploads.mjs`). Send waits for them: pressed early,
+  the message goes out by itself; pressed again, it is held back.
+- A message names each file with a line `Attached: <path> (<type>, <size>)`, the same as from the web page. The app shows
+  pictures, sound and video in place and everything else as a card that fetches the file and opens it (save and share are in
+  that view).
+- **What is typed stays:** the drafts of the team chat and of every room are kept over a restart of the app.
+
 ## 1.3.1
 
 - **Atlas and Flint removed (Kewz, Nov 2).** The pairing screen no longer shows their pictures and the offline coordinator list (used only until the room's own roster arrives) no longer names Atlas. Everything live (the team list, coordinators, rooms) already comes from the room, so it follows the room's roster. Their colours stay so old messages from them still show.

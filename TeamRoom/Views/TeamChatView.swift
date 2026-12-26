@@ -146,8 +146,13 @@ struct TeamChatView: View {
     private var composer: some View {
         @Bindable var bindable = model
         let answering = model.room.answering
-        return VStack(spacing: 0) {
+        let waits = model.uploads.armed.contains(UploadStore.room)
+        return VStack(alignment: .leading, spacing: 0) {
+            UploadTray(key: UploadStore.room)
+                .padding(.horizontal, Tokens.Space.m)
+                .padding(.top, Tokens.Space.s)
             HStack(alignment: .bottom, spacing: Tokens.Space.s) {
+                AddFilesButton(key: UploadStore.room)
                 Menu {
                     Button { addressee = nil } label: { Label("Whoever is free", systemImage: addressee == nil ? "checkmark" : "person.2") }
                     // 1.2: one entry per coordinator in the server's roster (1.1.2 hard-coded Polaris, Nova and Atlas).
@@ -195,19 +200,18 @@ struct TeamChatView: View {
                     .accessibilityLabel("Stop answer")
                 } else {
                     Button {
-                        let text = model.roomDraft
-                        Task { await model.ask(text, mention: addressee) }
+                        Task { await model.sendToRoom(mention: addressee) }
                     } label: {
-                        Image(systemName: "arrow.up")
+                        Image(systemName: waits ? "clock" : "arrow.up")
                             .font(.system(size: 16, weight: .semibold))
                             .frame(width: 42, height: 42)
                     }
                     .buttonStyle(.glassProminent)
-                    .tint(Tokens.accent)
+                    .tint(waits ? Tokens.working : Tokens.accent)
                     .clipShape(Circle())
                     .disabled(!canSend)
                     .opacity(canSend ? 1 : 0.5)
-                    .accessibilityLabel("Send question")
+                    .accessibilityLabel(waits ? "Hold this message" : "Send question")
                     .accessibilityIdentifier("team-send")
                 }
             }
@@ -216,6 +220,7 @@ struct TeamChatView: View {
             .padding(.bottom, Tokens.Space.s)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: model.room.messages.count)
+        .onChange(of: model.roomDraft) { _, _ in model.saveDrafts() }
     }
 
     private var placeholder: String {
@@ -224,7 +229,7 @@ struct TeamChatView: View {
     }
 
     private var canSend: Bool {
-        !model.roomDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !model.room.sending
+        (!model.roomDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.uploads.isEmpty(UploadStore.room)) && !model.room.sending
     }
 }
 
@@ -241,20 +246,27 @@ struct RoomMessageRow: View, Equatable {
 
     var body: some View {
         if message.isUser {
+            let parts = Attachments.split(message.text ?? "")
             HStack {
                 Spacer(minLength: 48)
-                Text(MarkdownBlocks.inline(message.text ?? ""))
-                    .font(TypeScale.body)
-                    .foregroundStyle(Tokens.textPrimary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(Tokens.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .opacity(message.state == "sending" ? 0.6 : 1)
-                    .messageActions(text: message.text ?? "", title: "Your question")
+                VStack(alignment: .trailing, spacing: Tokens.Space.s) {
+                    if !parts.words.isEmpty {
+                        Text(MarkdownBlocks.inline(parts.words))
+                            .font(TypeScale.body)
+                            .foregroundStyle(Tokens.textPrimary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(Tokens.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .messageActions(text: message.text ?? "", title: "Your question")
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel("You: \(parts.words)")
+                    }
+                    // 1.6: the files of the message, instead of the lines that name them.
+                    if !parts.files.isEmpty { AttachmentList(files: parts.files) }
+                }
+                .opacity(message.state == "sending" ? 0.6 : 1)
             }
             .padding(.vertical, 6)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("You: \(message.text ?? "")")
         } else {
             answer
         }

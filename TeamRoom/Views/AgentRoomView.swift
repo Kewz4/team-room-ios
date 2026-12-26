@@ -153,17 +153,22 @@ struct AgentComposer: View {
                     .padding(.horizontal, Tokens.Space.s)
                     .accessibilityIdentifier("steer-hint")
             }
+            UploadTray(key: trayKey)
             composerRow
         }
+        .onChange(of: model.drafts[agentId] ?? "") { _, _ in model.saveDrafts() }
         .padding(.horizontal, Tokens.Space.m)
         .padding(.vertical, Tokens.Space.s)
     }
 
+    private var trayKey: String { UploadStore.agent(agentId) }
+    private var waits: Bool { model.uploads.armed.contains(trayKey) }
     private var steerable: Bool { model.team.agent(agentId)?.steerable == true }
     private var name: String { model.team.agent(agentId)?.displayName ?? "the teammate" }
 
     private var composerRow: some View {
         HStack(alignment: .bottom, spacing: Tokens.Space.s) {
+            AddFilesButton(key: trayKey)
             TextField(placeholder, text: draft, axis: .vertical)
                 .font(TypeScale.body)
                 .lineLimit(1...6)
@@ -173,14 +178,13 @@ struct AgentComposer: View {
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .accessibilityIdentifier("agent-composer")
             Button {
-                let text = draft.wrappedValue
-                Task { await model.send(text, to: agentId) }
+                Task { await model.sendToAgent(agentId) }
             } label: {
                 Group {
                     if model.sendingTo.contains(agentId) {
                         ProgressView().tint(.white)
                     } else {
-                        Image(systemName: steerable ? "arrow.turn.down.right" : "arrow.up").font(.system(size: 16, weight: .semibold))
+                        Image(systemName: waits ? "clock" : steerable ? "arrow.turn.down.right" : "arrow.up").font(.system(size: 16, weight: .semibold))
                     }
                 }
                 .frame(width: 42, height: 42)
@@ -193,16 +197,14 @@ struct AgentComposer: View {
             .contextMenu {
                 if steerable {
                     Button("Queue after this turn", systemImage: "tray.and.arrow.down") {
-                        let text = draft.wrappedValue
-                        Task { await model.send(text, to: agentId, mode: "queue") }
+                        Task { await model.sendToAgent(agentId, mode: "queue") }
                     }
                     Button("Steer into this turn", systemImage: "arrow.turn.down.right") {
-                        let text = draft.wrappedValue
-                        Task { await model.send(text, to: agentId, mode: "steer") }
+                        Task { await model.sendToAgent(agentId, mode: "steer") }
                     }
                 }
             }
-            .accessibilityLabel(steerable ? "Steer message into the current turn" : "Send message")
+            .accessibilityLabel(waits ? "Hold this message" : steerable ? "Steer message into the current turn" : "Send message")
             .accessibilityIdentifier("send-button")
             .sensoryFeedback(.impact(weight: .light), trigger: model.sendingTo.contains(agentId)) { old, new in !old && new }
         }
@@ -217,7 +219,7 @@ struct AgentComposer: View {
     }
 
     private var canSend: Bool {
-        !(model.drafts[agentId] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !model.sendingTo.contains(agentId)
+        (!(model.drafts[agentId] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.uploads.isEmpty(trayKey)) && !model.sendingTo.contains(agentId)
     }
 }
 
@@ -238,6 +240,8 @@ struct MessageRow: View, Equatable {
     private var isUser: Bool { message.role == "user" }
     private var images: [EventImage] { (message.images ?? []).filter { $0.status == "available" } }
     private var text: String { fullText ?? message.text ?? "" }
+    /// 1.6: a message of yours without the lines that name its files; the files are shown below it.
+    private var parts: (words: String, files: [Attachment]) { isUser ? Attachments.split(text) : (words: text, files: []) }
     /// Pasted context and tool output from the transcript can be tens of thousands of characters.
     private var collapsible: Bool { text.count > 1800 || message.truncated == true }
 
@@ -246,10 +250,13 @@ struct MessageRow: View, Equatable {
             HStack {
                 Spacer(minLength: 48)
                 VStack(alignment: .trailing, spacing: Tokens.Space.s) {
-                    bodyText
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(Tokens.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    if !parts.words.isEmpty {
+                        bodyText
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(Tokens.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    }
+                    if !parts.files.isEmpty { AttachmentList(files: parts.files) }
                     imageRow
                 }
             }
@@ -269,7 +276,7 @@ struct MessageRow: View, Equatable {
     @ViewBuilder private var bodyText: some View {
         if collapsible && !expanded {
             VStack(alignment: .leading, spacing: 6) {
-                Text(String(text.prefix(600)) + "…")
+                Text(String(parts.words.prefix(600)) + "…")
                     .font(TypeScale.body)
                     .foregroundStyle(Tokens.textPrimary)
                 Button {
@@ -285,7 +292,7 @@ struct MessageRow: View, Equatable {
                 .foregroundStyle(Tokens.accent)
             }
         } else {
-            MarkdownText(text: text)
+            MarkdownText(text: parts.words)
         }
     }
 

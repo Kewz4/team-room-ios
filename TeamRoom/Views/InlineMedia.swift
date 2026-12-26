@@ -157,7 +157,10 @@ struct InlineImage: View {
         if let data = SharedImageCache.animation(item.path), let first = UIImage(data: data) { animation = data; image = first; return }
         if let cached = SharedImageCache.image(item.path) { image = cached; return }
         #if DEBUG
-        if model.isUITesting { failed = true; return }
+        if model.isUITesting {
+            if item.path.contains("/uploads/") { image = TestFixtures.image } else { failed = true }
+            return
+        }
         #endif
         do {
             let data = try await model.client.sharedFile(path: item.path)
