@@ -506,7 +506,8 @@ final class AppModel {
         if uploadTime != .invalid { UIApplication.shared.endBackgroundTask(uploadTime); uploadTime = .invalid }
         guard away, uploads.anyMoving else { if !away { uploads.resume() }; return }
         uploadTime = UIApplication.shared.beginBackgroundTask(withName: "uploads") { [weak self] in
-            Task { @MainActor in self?.holdForUploads(false) }
+            // Called on the main thread; the time has to be given back before this returns, or iOS closes the app.
+            MainActor.assumeIsolated { self?.holdForUploads(false) }
         }
     }
 

@@ -31,12 +31,14 @@ struct AddFilesButton: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var showPhotos = false
     @State private var showFiles = false
+    @State private var canPaste = false
+    @Environment(\.scenePhase) private var scene
 
     var body: some View {
         Menu {
             Button { showPhotos = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
             Button { showFiles = true } label: { Label("Choose Files", systemImage: "folder") }
-            if UIPasteboard.general.hasImages {
+            if canPaste {
                 Button { paste() } label: { Label("Paste Picture", systemImage: "doc.on.clipboard") }
             }
         } label: {
@@ -48,6 +50,10 @@ struct AddFilesButton: View {
         }
         .accessibilityLabel("Add files")
         .accessibilityIdentifier("add-files")
+        // A picture copied in another app is there when the phone comes back to this one; looking does not ask for permission.
+        .onAppear { canPaste = UIPasteboard.general.hasImages }
+        .onChange(of: scene) { _, now in if now == .active { canPaste = UIPasteboard.general.hasImages } }
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in canPaste = UIPasteboard.general.hasImages }
         // Pictures come as JPEG and videos as H.264, so that every teammate and every browser can open them.
         .photosPicker(isPresented: $showPhotos, selection: $picked, maxSelectionCount: 20, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
         .onChange(of: picked) { _, items in

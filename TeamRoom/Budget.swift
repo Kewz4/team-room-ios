@@ -242,6 +242,8 @@ struct BudgetPanel: View {
         .padding(.vertical, 8)
         .background(.bar)
         .overlay(alignment: .bottom) { Rectangle().fill(Tokens.hairline).frame(height: 0.5) }
+        // Without this the panel gives its own name to everything inside it, the chart too, and nothing finds "budget-chart".
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("budget-panel")
     }
 
