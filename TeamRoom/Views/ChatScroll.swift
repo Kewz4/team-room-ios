@@ -61,6 +61,13 @@ struct ChatScroll<Content: View>: View {
                 guard new > old, following, !userScrolling else { return }
                 handle.bottom()
             }
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentInsets.bottom
+            } action: { old, new in
+                // 1.6: the row of files above the message field takes room at the end; the newest line moves up with it.
+                guard new > old, following, !userScrolling else { return }
+                handle.bottom()
+            }
             .onScrollPhaseChange { _, phase in
                 if phase == .tracking || phase == .interacting || phase == .decelerating {
                     userScrolling = true

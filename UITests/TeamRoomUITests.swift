@@ -301,7 +301,13 @@ final class TeamRoomUITests: XCTestCase {
             capture("37-team-chat-files-waiting\(suffix)", app)
             app.buttons["team-send"].tap()
             XCTAssertTrue(text(app, containing: "Send waits until the files are up").waitForExistence(timeout: 5), "pressed again, the message is held back")
-            app.buttons["Take out Kanto towns.zip"].tap()
+            // The row of files scrolls sideways, and the second cross lies beyond the edge of the screen.
+            let cross = app.buttons["Take out Kanto towns.zip"]
+            let row = cross.frame.midY / app.windows.firstMatch.frame.height
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: row))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: row)), withVelocity: .slow, thenHoldForDuration: 0.2)
+            capture("37b-team-chat-files-second\(suffix)", app)
+            cross.tap()
             let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: text(app, containing: "60 % of 18 MB"))
             XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "the cross takes a file out")
         }
@@ -312,6 +318,51 @@ final class TeamRoomUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Choose Files"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Photo Library"].exists)
         capture("38-add-files-menu", app)
+    }
+
+    private func choose(_ entry: String, _ app: XCUIApplication) {
+        let plus = anyElement(app, "add-files")
+        XCTAssertTrue(plus.waitForExistence(timeout: 10))
+        plus.tap()
+        XCTAssertTrue(app.buttons[entry].waitForExistence(timeout: 5))
+        app.buttons[entry].tap()
+    }
+
+    /// 1.6: the plus opens the Files app and the photo library, and a chosen picture lands below the words.
+    func testThePlusOpensTheFilesAppAndThePhotoLibrary() throws {
+        var app = launch()
+        choose("Choose Files", app)
+        XCTAssertTrue(app.buttons["Browse"].waitForExistence(timeout: 20), "the Files app opens")
+        capture("39-choose-files", app)
+        app = launch()
+        choose("Photo Library", app)
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 20), "the photo library opens")
+        // A new simulator reads its photo library for the first time here, and that can take GitHub's machine minutes ("Loading...").
+        let picture = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info' OR label BEGINSWITH 'Photo,'")).firstMatch
+        let loaded = picture.waitForExistence(timeout: 200)
+        capture("40-photo-library", app)
+        if !loaded {
+            print("PHOTO SCREEN\n" + app.debugDescription)
+            throw XCTSkip("the simulator's photo library was still loading")
+        }
+        // The library belongs to another process: the test sees its pictures but may only touch the place where they lie.
+        let middle = CGVector(dx: 0.5, dy: 0.5)
+        sleep(2)
+        picture.coordinate(withNormalizedOffset: middle).tap()
+        sleep(1)
+        capture("40b-photo-library-chosen", app)
+        let add = app.buttons.matching(NSPredicate(format: "label == 'Add' OR label == 'Done'")).firstMatch
+        if add.waitForExistence(timeout: 5) {
+            add.coordinate(withNormalizedOffset: middle).tap()
+        } else {
+            print("CHOSEN SCREEN\n" + app.debugDescription)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.903, dy: 0.165)).tap()   // the check mark at the top right
+        }
+        // A new simulator still fetches its own sample pictures; until then the app says "Getting a file ready…".
+        let arrived = anyElement(app, "upload-chip").waitForExistence(timeout: 240)
+        capture("41-picture-from-the-library", app)
+        if !arrived && text(app, containing: "Getting a file ready").exists { throw XCTSkip("the simulator did not hand the picture over in time") }
+        XCTAssertTrue(arrived, "a chosen picture lands below the words")
     }
 
     /// 1.1 steering: while a Team Room turn runs, the composer says the message goes into that turn.

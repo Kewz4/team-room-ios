@@ -131,8 +131,13 @@ struct UploadTray: View {
                 if let hint {
                     Text(hint)
                         .font(TypeScale.caption)
-                        .foregroundStyle(model.uploads.armed.contains(key) ? Tokens.working : Tokens.textTertiary)
+                        .foregroundStyle(model.uploads.armed.contains(key) ? Tokens.working : Tokens.textSecondary)
                         .accessibilityIdentifier("upload-hint")
+                        // The page's own colour: unseen until a long chat scrolls underneath, and then the words stay readable.
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Tokens.background.opacity(0.92), in: Capsule())
+                        .padding(.horizontal, -8)
                 }
             }
             .padding(.bottom, Tokens.Space.s)
