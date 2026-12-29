@@ -49,7 +49,11 @@ struct SettingsView: View {
                         LabeledContent("Last update", value: lastSync.formatted(date: .omitted, time: .standard))
                     }
                     if let relay = model.team.relay {
-                        LabeledContent("Team relay", value: relay.enabled == false ? "Paused" : relay.paused == true ? "Holding for maintenance" : "Running · \(relay.waiting ?? 0) waiting")
+                        if relay.stopped {
+                            LabeledContent("Team relay") { Text(relay.stateText).foregroundStyle(Tokens.failure) }
+                        } else {
+                            LabeledContent("Team relay", value: relay.stateText)
+                        }
                     }
                     Button("Refresh now") { model.refresh() }
                     Button("Recheck runners") { Task { await model.checkRunners() } }

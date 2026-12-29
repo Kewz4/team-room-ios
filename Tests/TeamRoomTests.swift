@@ -225,6 +225,20 @@ final class TeamRoomTests: XCTestCase {
         XCTAssertFalse(store.applyStream(gap))
     }
 
+    func testRelayThatGivesNoSignSaysStoppedSinceInsteadOfRunning() throws {
+        func relay(_ json: String) throws -> RelaySummary { try JSONDecoder().decode(RelaySummary.self, from: Data(json.utf8)) }
+        let runs = try relay(#"{"enabled":true,"waiting":21,"at":"2026-12-29T21:44:32.000Z","paused":false,"stoppedSince":null}"#)
+        XCTAssertFalse(runs.stopped)
+        XCTAssertEqual(runs.stateText, "Running · 21 waiting")
+        let dead = try relay(#"{"enabled":false,"waiting":21,"at":"2026-12-29T21:44:32.000Z","paused":true,"stoppedSince":"2026-12-29T21:44:32.000Z"}"#)
+        XCTAssertTrue(dead.stopped)
+        XCTAssertTrue(dead.stateText.hasPrefix("STOPPED since "), dead.stateText)
+        XCTAssertGreaterThan(dead.stateText.count, "STOPPED since ".count + 3)
+        // A room from before 1.6.1 sends no stoppedSince: the words stay as they were.
+        XCTAssertEqual(try relay(#"{"enabled":false}"#).stateText, "Paused")
+        XCTAssertEqual(try relay(#"{"enabled":true,"paused":true}"#).stateText, "Holding for maintenance")
+    }
+
     @MainActor func testTeamStoreOnlyPublishesRealChanges() {
         let store = TeamStore()
         let agent = Agent(id: "a", label: "A", state: "idle")

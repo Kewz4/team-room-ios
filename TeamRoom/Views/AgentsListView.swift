@@ -38,7 +38,10 @@ struct AgentsListView: View {
                         .accessibilityIdentifier("agent-row-" + agent.id)
                     }
                 } footer: {
-                    if let relay = model.team.relay, let waiting = relay.waiting, waiting > 0 {
+                    if let relay = model.team.relay, relay.stopped {
+                        Text("Team relay \(relay.stateText): nobody gets new work until it runs again.")
+                            .foregroundStyle(Tokens.failure)
+                    } else if let relay = model.team.relay, let waiting = relay.waiting, waiting > 0 {
                         Text("\(waiting) relay request\(waiting == 1 ? "" : "s") waiting across the team\(relay.paused == true ? " · relay paused" : "").")
                     }
                 }

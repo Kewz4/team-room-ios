@@ -35,6 +35,20 @@ struct RelaySummary: Codable, Hashable {
     var waiting: Int?
     var at: String?
     var paused: Bool?
+    /// Its last sign of life, sent only when that is too long ago: the relay has stopped, whatever it last wrote about itself (1.6.1).
+    var stoppedSince: String?
+
+    var stopped: Bool { stoppedSince != nil }
+
+    var stateText: String {
+        if stopped {
+            guard let since = TimeFormat.date(stoppedSince) else { return "STOPPED" }
+            let today = Calendar.current.isDateInToday(since)
+            return "STOPPED since " + since.formatted(date: today ? .omitted : .abbreviated, time: .shortened)
+        }
+        if enabled == false { return "Paused" }
+        return paused == true ? "Holding for maintenance" : "Running · \(waiting ?? 0) waiting"
+    }
 }
 
 struct Coordinator: Codable, Hashable, Identifiable {

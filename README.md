@@ -76,6 +76,12 @@ rendering, payload decoding with clock and memory metrics; scroll hitch rate and
 tests that capture every screen populated with the real team and board numbers — light, dark and an accessibility text
 size. Screenshots and `results-and-metrics.txt` are in the `TeamRoom-qa` artifact of every run.
 
+## 1.6.1
+
+- **The relay's true state.** When the relay that hands out the team's work gives no sign for three minutes, Settings and the list of
+  teammates say in red `STOPPED since <time>` instead of "Running". The room decides it (`stoppedSince` in `GET /api/team`) and starts the
+  relay again by itself; a room without that field shows what it showed before.
+
 ## 1.6.0
 
 - **Files of every kind (Kewz, Dec 26 2026: "allow me to upload files of all types").** A plus beside the message field, in
